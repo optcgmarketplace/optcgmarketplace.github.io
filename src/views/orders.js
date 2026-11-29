@@ -147,7 +147,7 @@ export async function viewOrders($app, opts = {}) {
       if (a === 'sold') { const r = await soldSheet(LST.get(id)); if (!r) return; await rpc('mark_sold', { p_listing: id, p_agreed_price: r.price }); }
       if (a === 'rated') return;
       if (a === 'rate') { if (await rateSheet(id, LST.get(id).seller_id === uid ? 'buyer' : 'seller')) { myRated.add(id); reload(); } return; }
-      if (a === 'receipt') { const { data: row } = await sb.from('listings').select(sel).eq('id', id).single(); downloadReceipt(receiptData(row, state.cat.byRef.get(row.card_ref)?.name || row.card_name)); return; }
+      if (a === 'receipt') { const { data: row, error } = await sb.from('listings').select(sel).eq('id', id).single(); if (error) throw error; await downloadReceipt(receiptData(row, state.cat.byRef.get(row.card_ref)?.name || row.card_name)); return; }
       if (a === 'release') await rpc('seller_release', { p_listing: id, p_no_show: false });
       if (a === 'noshow') { if (!(await confirmSheet('Strike the buyer?', 'The buyer gets a strike for not completing the deal. At 3 strikes they are blocked.', 'Release + strike', true))) return; await rpc('seller_release', { p_listing: id, p_no_show: true }); }
       if (a === 'unlistqty') { const all = LST.get(id)._ids || [id]; const inp = $app.querySelector(`input[data-uq="${id}"]`); const raw = (inp?.value || '').trim(); let q = raw === '' ? all.length : Math.floor(Number(raw)); if (!(q >= 1)) { toast('Enter a quantity of 1 or more'); return; } if (q > all.length) { toast(`Only ${all.length} listed`); return; } if (!(await confirmSheet(`Unlist ${q}?`, q === all.length ? `All ${q} identical listings will be removed from the Marketplace.` : `${q} of ${all.length} identical listings will be removed; ${all.length - q} stay on sale. Your collection is not changed.`, `Unlist ${q}`, true))) return; const n = await rpc('cancel_my_listings', { p_ids: all.slice(0, q) }); toast(`${n} unlisted`); reload(); return; }
@@ -202,7 +202,8 @@ export async function viewOrders($app, opts = {}) {
     const sect = async (t, arr, empty) => `<h2>${t}</h2>${arr.length ? (await Promise.all(combine(arr).map((l) => card(l, 'sell')))).join('') : `<p class="muted">${empty}</p>`}`;
     body.innerHTML = `${only ? '' : '<p><a class="btn" href="#/sell">+ New listing</a></p>'}${(await sect('Needs settlement', g(['reserved']), 'None.')).replace('</h2>', '</h2>' + heldPanels)}<div style="height:.8rem"></div>${g(['active']).some((l) => l.type === 'buy_now') ? '<div class="unl" id="unl"><button class="btn sec sm-btn" id="unsel" disabled>Unlist selected (0)</button><button class="btn sec sm-btn" id="unpick">Select all</button><button class="btn bad sm-btn" id="unall">Unlist all</button><button class="btn sm-btn" id="unshare">Share</button></div>' : ''}${await sect('Active listings', g(['active']), 'No active listings.')}<div style="height:.8rem"></div>${await sect('Ended and cancelled', g(['ended', 'cancelled']).slice(0, 15), 'None.')}`;
   } else {
-    const { data } = await sb.from('listings').select(sel).eq('seller_id', uid).eq('status', 'sold').order('created_at', { ascending: false }).limit(200);
+    const { data } = await sb.from('listings').select(sel).eq('seller_id', uid).eq('status', 'sold')
+      .order('sold_at', { ascending: false, nullsFirst: false }).order('created_at', { ascending: false }).order('id').limit(200);
     const rows = data || [], total = rows.reduce((a, l) => a + finalPrice(l), 0), listed = rows.reduce((a, l) => a + listingPrice(l), 0), net = Math.round((total - listed) * 100) / 100;
     const month = new Date().toISOString().slice(0, 7);
     const thisM = rows.filter((l) => (l.sold_at || l.created_at).startsWith(month)).reduce((a, l) => a + finalPrice(l), 0);
@@ -215,7 +216,7 @@ export async function viewOrders($app, opts = {}) {
   wire(() => viewOrders($app, opts));
   body.querySelectorAll('[data-sgact]').forEach((b) => (b.onclick = guard(async () => {
     const arr = SG.get(b.closest('[data-sg]').dataset.sg) || [];
-    if (b.dataset.sgact === 'receipt') { downloadReceiptMany(receiptDataMany(arr.map((x) => receiptData(x, state.cat.byRef.get(x.card_ref)?.name || x.card_name)))); return; }
+    if (b.dataset.sgact === 'receipt') { await downloadReceiptMany(receiptDataMany(arr.map((x) => receiptData(x, state.cat.byRef.get(x.card_ref)?.name || x.card_name)))); return; }
     const todo = arr.filter((x) => !myRated.has(x.id)).map((x) => x.id);
     if (!todo.length) return;
     const first = arr[0];

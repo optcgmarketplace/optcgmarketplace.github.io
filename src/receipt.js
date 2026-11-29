@@ -1,7 +1,9 @@
 // Sale receipt (PDF), order-history report (PDF + CSV), price helpers and WhatsApp messages.
-// Pure functions with no imports, so they also run in Node tests. PDFs are built here with no library:
+// PDF builders also run in Node tests. PDFs are built here with no library:
 // A4, standard Helvetica fonts, Latin-1 text (other characters print as '?').
 // Payment happens outside the site, so receipts and reports record what the seller confirmed and do not prove payment.
+
+import { fallbackFor } from './fallback.js';
 
 const BN_TZ = 'Asia/Brunei';
 export const waUrl = (num, text) => `https://wa.me/${String(num || '').replace(/\D/g, '')}?text=${encodeURIComponent(text)}`;
@@ -38,6 +40,8 @@ export function receiptData(l, name) {
     id: l.id, code: l.card_code, name: cleanName(name || l.card_name, l.card_code), rarity: l.rarity || '-', cond: ['pack', 'box', 'case', 'slab', 'other'].includes(l.kind) ? '-' : l.condition, lang: l.language || '-',
     price: pd.final, listing: pd.listing, changed: pd.changed, delta: pd.delta, pct: pd.pct, type: l.type,
     seller: l.seller?.display_name || 'Seller', buyer: l.buyer?.display_name || 'Buyer', soldAt: l.sold_at || null,
+    createdAt: l.created_at || null,
+    photoUrls: [...new Set([l.photos?.[0], l.catalog_image, fallbackFor(l.catalog_image)].filter(Boolean))],
     url: typeof location !== 'undefined' ? listingUrl(l.id) : '',
   };
 }
@@ -65,14 +69,19 @@ const tw = (s, size) => { let w = 0; for (const ch of String(s)) w += CW[ch] ?? 
 const fit = (s, maxw, size) => { s = String(s ?? ''); if (tw(s, size) <= maxw) return s; while (s.length > 1 && tw(s + '..', size) > maxw) s = s.slice(0, -1); return s.trimEnd() + '..'; };
 const textOp = (x, y, size, text, bold, gray) => `BT /${bold ? 'F2' : 'F1'} ${size} Tf ${gray} g ${x} ${y} Td (${esc(text)}) Tj ET`;
 
-function buildPdf(contents) {
+function buildPdf(contents, images = []) {
   const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>'];
   const kids = [];
   contents.forEach((c, i) => {
     kids.push(`${5 + i * 2} 0 R`);
-    objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${6 + i * 2} 0 R >>`);
+    const refs = [...new Set([...c.matchAll(/^q [\d. ]+cm \/Im(\d+) Do Q$/gm)].map((m) => Number(m[1])))];
+    const resources = refs.length ? ` /XObject << ${refs.map((n) => `/Im${n} ${4 + contents.length * 2 + n} 0 R`).join(' ')} >>` : '';
+    objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >>${resources} >> /Contents ${6 + i * 2} 0 R >>`);
     objs.push(`<< /Length ${c.length} >>\nstream\n${c}\nendstream`);
   });
+  for (const { width, height, jpeg } of images) {
+    objs.push(`<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>\nstream\n${jpeg}\nendstream`);
+  }
   objs[1] = `<< /Type /Pages /Kids [${kids.join(' ')}] /Count ${contents.length} >>`;
   let pdf = '%PDF-1.4\n'; const off = [];
   objs.forEach((o, i) => { off.push(pdf.length); pdf += `${i + 1} 0 obj\n${o}\nendobj\n`; });
@@ -82,8 +91,14 @@ function buildPdf(contents) {
   return new Blob([bytes], { type: 'application/pdf' });
 }
 
+const photoOp = (photo, index, x, y, w, h) => {
+  const scale = Math.min(w / photo.width, h / photo.height);
+  const pw = photo.width * scale, ph = photo.height * scale;
+  return `q ${pw.toFixed(2)} 0 0 ${ph.toFixed(2)} ${(x + (w - pw) / 2).toFixed(2)} ${(y + (h - ph) / 2).toFixed(2)} cm /Im${index} Do Q`;
+};
+
 // ---------- one-page sale receipt ----------
-export function receiptPdf(d) {
+export function receiptPdf(d, photo = null) {
   const ops = [];
   const T = (x, y, size, text, bold, gray) => ops.push(textOp(x, y, size, text, bold, gray));
   const hr = (y) => ops.push(`0.82 G 0.6 w 40 ${y} m 555 ${y} l S`);
@@ -97,10 +112,14 @@ export function receiptPdf(d) {
   hr(y + 22);
   T(40, y - 6, 8.5, 'SELLER', false, 0.45); T(300, y - 6, 8.5, 'BUYER', false, 0.45);
   T(40, y - 22, 13, d.seller, true, 0); T(300, y - 22, 13, d.buyer, true, 0); y -= 62; hr(y + 30);
-  row('Item', `${d.code}  ${d.name}`, 13, true);
-  T(40, y + 8, 8.5, 'RARITY', false, 0.45); T(200, y + 8, 8.5, 'CONDITION', false, 0.45); T(330, y + 8, 8.5, 'LANGUAGE', false, 0.45); T(450, y + 8, 8.5, 'SOLD AS', false, 0.45);
-  T(40, y - 8, 12, d.rarity, false, 0); T(200, y - 8, 12, d.cond, false, 0); T(330, y - 8, 12, d.lang, false, 0); T(450, y - 8, 12, d.type === 'auction' ? 'Auction' : 'Buy now', false, 0);
-  y -= 46; hr(y + 24);
+  const itemX = photo ? 166 : 40;
+  if (photo) ops.push(photoOp(photo, 1, 40, y - 114, 106, 128));
+  T(itemX, y, 8.5, 'ITEM', false, 0.45);
+  T(itemX, y - 16, 13, fit(`${d.code}  ${d.name}`, 555 - itemX, 13), true, 0);
+  const cols = photo ? [166, 271, 375, 470] : [40, 200, 330, 450];
+  ['RARITY', 'CONDITION', 'LANGUAGE', 'SOLD AS'].forEach((label, i) => T(cols[i], y - 38, 8.5, label, false, 0.45));
+  [d.rarity, d.cond, d.lang, d.type === 'auction' ? 'Auction' : 'Buy now'].forEach((value, i) => T(cols[i], y - 54, 12, value, false, 0));
+  y -= photo ? 150 : 92; hr(y + 24);
   T(40, y - 4, 8.5, d.changed ? 'AGREED SALE PRICE' : 'AMOUNT AGREED', false, 0.45); T(40, y - 30, 24, money(d.price), true, 0);
   if (d.changed) T(40, y - 50, 10, `Listing price ${money(d.listing)}   |   ${fmtDelta(d)} from listing price`, false, 0.25);
   y -= d.changed ? 88 : 70; hr(y + 30);
@@ -111,7 +130,7 @@ export function receiptPdf(d) {
   ['This receipt was generated from the seller\'s confirmation on the One Piece TCG marketplace.',
     'The site does not take, hold or verify payments, so this receipt is a record of the sale as confirmed by the seller.',
     'Keep it with your own proof of payment. Times are shown in Brunei time (GMT+8).'].forEach((ln, i) => T(40, 70 - i * 12, 8, ln, false, 0.4));
-  return buildPdf([ops.join('\n')]);
+  return buildPdf([ops.join('\n')], photo ? [photo] : []);
 }
 
 // ---------- order-history report (completed orders only) ----------
@@ -195,15 +214,19 @@ export const downloadText = (name, text, mime = 'text/csv') => downloadBlob(name
 // ---------- one receipt for several cards (same counterparty, same day) ----------
 export function receiptDataMany(ds) {
   const f = ds[0], r2 = (n) => Math.round(n * 100) / 100;
+  // Sold history now sorts by sale time. Keep the old newest-listing anchor for receipt IDs.
+  const creationTime = (d) => Date.parse(d.createdAt) || 0;
+  const anchor = ds.reduce((a, d) => creationTime(d) > creationTime(a) ||
+    (creationTime(d) === creationTime(a) && d.id < a.id) ? d : a, f);
   const total = r2(ds.reduce((a, d) => a + Number(d.price || 0), 0)), listing = r2(ds.reduce((a, d) => a + Number(d.listing || 0), 0));
   const delta = r2(total - listing);
-  return { no: `${f.no}-x${ds.length}`, items: ds, seller: f.seller, buyer: f.buyer, soldAt: f.soldAt, total, listing, delta, pct: listing ? (delta / listing) * 100 : 0, changed: delta !== 0 };
+  return { no: `${anchor.no}-x${ds.length}`, items: ds, seller: f.seller, buyer: f.buyer, soldAt: f.soldAt, total, listing, delta, pct: listing ? (delta / listing) * 100 : 0, changed: delta !== 0 };
 }
 export const msgInformBuyerMany = (g) => `Hi ${g.buyer}, thank you! Your purchase of ${g.items.length} cards (${money(g.total)} total) is now marked as sold and complete:\n` +
   g.items.map((d, i) => `${i + 1}. ${d.code} ${d.name} (${d.cond}) ${money(d.price)}`).join('\n') + `\nReceipt no. ${g.no}.`;
 
-export function receiptPdfMany(g) {
-  const pages = [];
+export function receiptPdfMany(g, photos = []) {
+  const pages = [], images = [];
   let ops = [];
   const T = (x, y, size, text, bold, gray) => ops.push(textOp(x, y, size, text, bold, gray));
   const hr = (y) => ops.push(`0.82 G 0.6 w 40 ${y} m 555 ${y} l S`);
@@ -224,13 +247,20 @@ export function receiptPdfMany(g) {
   let y = 616, page1 = true;
   const bottom = () => (page1 ? 110 : 80);
   g.items.forEach((d, i) => {
-    if (y < bottom()) {
+    const photo = photos[i];
+    if (y < bottom() + (photo ? 30 : 0)) {
       pages.push(ops.join('\n')); ops = []; page1 = false; band(false); T(40, 745, 8.5, '#  ITEM', false, 0.45); T(320, 745, 8.5, 'COND', false, 0.45); right(470, 745, 8.5, 'LISTING', false, 0.45); right(555, 745, 8.5, 'FINAL', false, 0.45); hr(738); y = 720;
     }
-    T(40, y, 10, `${i + 1}.`, false, 0.3); T(60, y, 10, fit(`${d.code}  ${d.name}`, 250, 10), false, 0);
+    const itemX = photo ? 105 : 60;
+    if (photo) {
+      let index = images.indexOf(photo);
+      if (index === -1) index = images.push(photo) - 1;
+      ops.push(photoOp(photo, index + 1, 60, y - 37, 33, 46));
+    }
+    T(40, y, 10, `${i + 1}.`, false, 0.3); T(itemX, y, 10, fit(`${d.code}  ${d.name}`, 310 - itemX, 10), false, 0);
     T(320, y, 10, fit(d.cond || '', 60, 10), false, 0);
     right(470, y, 10, num2(d.listing), false, 0.3); right(555, y, 10, num2(d.price), true, 0);
-    y -= 18;
+    y -= photo ? 53 : 18;
   });
   if (y < 200) { pages.push(ops.join('\n')); ops = []; page1 = false; band(false); y = 720; }
   hr(y + 8);
@@ -243,14 +273,60 @@ export function receiptPdfMany(g) {
   const foot = ['This receipt was generated from the seller\'s confirmation on the One Piece TCG marketplace.',
     'The site does not take, hold or verify payments, so this receipt is a record of the sales as confirmed by the seller.',
     'Keep it with your own proof of payment. Times are shown in Brunei time (GMT+8).'];
-  return buildPdf(pages.map((p, i) => p + '\n' + foot.map((ln, k) => textOp(40, 70 - k * 12, 8, ln, false, 0.4)).join('\n') + '\n' + textOp(500, 30, 8, `Page ${i + 1} of ${pages.length}`, false, 0.4)));
+  return buildPdf(pages.map((p, i) => p + '\n' + foot.map((ln, k) => textOp(40, 70 - k * 12, 8, ln, false, 0.4)).join('\n') + '\n' + textOp(500, 30, 8, `Page ${i + 1} of ${pages.length}`, false, 0.4)), images);
 }
-export function downloadReceiptMany(g) { downloadBlob(`Receipt-${g.no}.pdf`, receiptPdfMany(g)); }
-export function downloadReceipt(d) { downloadBlob(`Receipt-${d.no}.pdf`, receiptPdf(d)); }
+function imageToJpeg(url) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    const finish = (photo) => { clearTimeout(timer); img.onload = img.onerror = null; resolve(photo); };
+    const timer = setTimeout(() => { finish(null); img.removeAttribute('src'); }, 1500);
+    img.crossOrigin = 'anonymous';
+    img.onerror = () => finish(null);
+    img.onload = () => {
+      try {
+        const canvas = document.createElement('canvas');
+        const scale = Math.min(1, 480 / Math.max(img.naturalWidth, img.naturalHeight));
+        const width = canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+        const height = canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+        const data = canvas.toDataURL('image/jpeg', 0.84);
+        finish(data.startsWith('data:image/jpeg;base64,') ? { width, height, jpeg: atob(data.split(',')[1]) } : null);
+      } catch { finish(null); }
+    };
+    img.src = url;
+  });
+}
+
+const preparedPhotos = new WeakMap();
+export function prepareReceiptPhoto(d) {
+  if (!preparedPhotos.has(d)) preparedPhotos.set(d, (async () => {
+    for (const url of d.photoUrls || []) {
+      const photo = await imageToJpeg(url);
+      if (photo) return photo;
+    }
+    return null;
+  })());
+  return preparedPhotos.get(d);
+}
+
+export async function downloadReceiptMany(g) {
+  const cache = new Map(), photos = [];
+  for (let i = 0; i < g.items.length; i += 8) {
+    photos.push(...await Promise.all(g.items.slice(i, i + 8).map((d) => {
+      const key = JSON.stringify(d.photoUrls || []);
+      if (!cache.has(key)) cache.set(key, prepareReceiptPhoto(d));
+      return cache.get(key);
+    })));
+  }
+  downloadBlob(`Receipt-${g.no}.pdf`, receiptPdfMany(g, photos));
+}
+export async function downloadReceipt(d) { downloadBlob(`Receipt-${d.no}.pdf`, receiptPdf(d, await prepareReceiptPhoto(d))); }
 export function canShareFiles() {
   try { return !!(navigator.canShare && navigator.canShare({ files: [new File([new Blob(['x'], { type: 'application/pdf' })], 'r.pdf', { type: 'application/pdf' })] })); } catch { return false; }
 }
-export async function shareReceipt(d) {
-  const file = new File([receiptPdf(d)], `Receipt-${d.no}.pdf`, { type: 'application/pdf' });
-  await navigator.share({ files: [file], title: `Receipt ${d.no}`, text: `Receipt ${d.no}: ${d.code} ${d.name}, ${money(d.price)}` });
+export async function prepareShareReceipt(d) {
+  const file = new File([receiptPdf(d, await prepareReceiptPhoto(d))], `Receipt-${d.no}.pdf`, { type: 'application/pdf' });
+  return { files: [file], title: `Receipt ${d.no}`, text: `Receipt ${d.no}: ${d.code} ${d.name}, ${money(d.price)}` };
 }

@@ -1,5 +1,5 @@
 import { addToCart, removeFromCart, inCart } from '../cart.js';
-import { waUrl, receiptData, msgInformSeller, msgInformBuyer, downloadReceipt, shareReceipt, canShareFiles, priceDiff, fmtDelta } from '../receipt.js';
+import { waUrl, receiptData, msgInformSeller, msgInformBuyer, downloadReceipt, prepareShareReceipt, canShareFiles, priceDiff, fmtDelta } from '../receipt.js';
 import { soldSheet } from '../sold.js';
 import { userMeta, starsHtml, tagsHtml, rateSheet, sb, state, esc, bnd, toast, guard, rpc, loadCatalog, refBnd, catImg, upImg, sharpen, listingImg, timerHtml, confirmSheet, promptSheet, signIn, enlarge, yuyuCard, yuyuFromImg, KINDS, SEALED_KINDS } from '../lib.js';
 
@@ -108,8 +108,15 @@ export async function viewListing($app, id, setUnsub) {
     on('release', async () => { await rpc('seller_release', { p_listing: id, p_no_show: false }); draw(); });
     on('noshow', async () => { if (!(await confirmSheet('Strike the buyer?', 'The buyer gets a strike for not completing the deal.', 'Release + strike', true))) return; await rpc('seller_release', { p_listing: id, p_no_show: true }); draw(); });
     on('unreserve', async () => { await rpc('cancel_reservation', { p_listing: id }); draw(); });
-    on('rcpt', async () => { downloadReceipt(rd); });
-    on('rshare', async () => { try { await shareReceipt(rd); } catch (e) { if (e?.name !== 'AbortError') throw e; } });
+    on('rcpt', () => downloadReceipt(rd));
+    const shareButton = $app.querySelector('#rshare');
+    if (shareButton) {
+      shareButton.disabled = true;
+      prepareShareReceipt(rd).then((payload) => {
+        shareButton.onclick = guard(async () => { try { await navigator.share(payload); } catch (e) { if (e?.name !== 'AbortError') throw e; } });
+        shareButton.disabled = false;
+      }).catch(() => { shareButton.hidden = true; });
+    }
     on('report', async () => {
       const reason = await promptSheet('Report listing', 'Why? (fake card, wrong price, scam…)', { multiline: true, okLabel: 'Send report' });
       if (!reason) return;
