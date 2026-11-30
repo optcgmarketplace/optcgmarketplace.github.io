@@ -1,6 +1,6 @@
 // Sale receipt (PDF), order-history report (PDF + CSV), price helpers and WhatsApp messages.
 // PDF builders also run in Node tests. PDFs are built here with no library:
-// A4 and Helvetica; receipt text outside WinAnsi uses an embedded Unicode subset.
+// A4 and Helvetica; receipt text outside WinAnsi uses an embedded Unicode font.
 // Payment happens outside the site, so receipts and reports record what the seller confirmed and do not prove payment.
 
 import { fallbackFor } from './fallback.js';

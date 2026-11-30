@@ -13,7 +13,9 @@ function loadFont() {
 export async function addUnicodeText(base, lines) {
   const pdf = await PDFDocument.load(await base.arrayBuffer());
   pdf.registerFontkit(fontkit);
-  const font = await pdf.embedFont(await loadFont(), { subset: true });
+  // Subsetting this TTF with fontkit drops visible glyphs in PDFium even though
+  // its ToUnicode map still extracts correctly. Embed it intact on this path.
+  const font = await pdf.embedFont(await loadFont(), { subset: false });
   const pages = pdf.getPages();
   for (const {page,x,y,size,text,gray,maxWidth} of lines) {
     let label = text;
