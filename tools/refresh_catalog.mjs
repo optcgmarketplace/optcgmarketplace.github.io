@@ -1,6 +1,7 @@
 // Rebuilds public/catalog.json: Yuyutei card list + prices, English names/colours from optcgapi.com.
 // Usage: node tools/refresh_catalog.mjs   (about 2 minutes; polite 1.2 s delay between pages)
 import { writeFileSync, readFileSync } from 'node:fs';
+import { catalogRows } from './catalog-rows.mjs';
 import { parseSet } from './yuyutei.mjs';
 
 const UA = 'Mozilla/5.0 (Brunei TCG market catalogue refresh)';
@@ -35,8 +36,8 @@ for (const path of ['allSetCards', 'allSTCards', 'allPromoCards']) {
     for (const c of list) if (!en.has(c.card_set_id)) { en.set(c.card_set_id, c.card_name); info.set(c.card_set_id, [c.card_color || '', c.card_type || '']); }
   } catch (e) { console.warn('optcgapi', path, e.message); }
 }
-const clean = (s) => { let t = s; for (;;) { const n = t.replace(/\s*\([^)]*\)\s*$/, ''); if (n === t || !n) return t; t = n; } };
-const rows = cards.map((c) => { const num = c.id.split('-').pop(); const [col, typ] = info.get(c.code) || ['', '']; return [num, c.set, c.code, c.name, c.rarity, c.price_jpy || 0, clean(en.get(c.code) || ''), col, typ]; });
+const previous = JSON.parse(readFileSync(new URL('../public/catalog.json', import.meta.url), 'utf8'));
+const rows = catalogRows(cards, en, info, previous.cards);
 const sets = {}; for (const s of new Set(rows.map((r) => r[1]))) sets[s] = SET_NAMES[s] || s.toUpperCase();
 writeFileSync(new URL('../public/catalog.json', import.meta.url), JSON.stringify({ updated: new Date().toISOString(), sets, cards: rows }));
 console.log('cards', rows.length, 'sets', Object.keys(sets).length, 'no English name', rows.filter((r) => !r[6]).length);

@@ -1,6 +1,6 @@
 // Sale receipt (PDF), order-history report (PDF + CSV), price helpers and WhatsApp messages.
 // PDF builders also run in Node tests. PDFs are built here with no library:
-// A4, standard Helvetica fonts, Latin-1 text (other characters print as '?').
+// A4 and Helvetica; receipt text outside WinAnsi uses an embedded Unicode subset.
 // Payment happens outside the site, so receipts and reports record what the seller confirmed and do not prove payment.
 
 import { fallbackFor } from './fallback.js';
@@ -97,10 +97,24 @@ const photoOp = (photo, index, x, y, w, h) => {
   return `q ${pw.toFixed(2)} 0 0 ${ph.toFixed(2)} ${(x + (w - pw) / 2).toFixed(2)} ${(y + (h - ph) / 2).toFixed(2)} cm /Im${index} Do Q`;
 };
 
+// Keep ASCII receipts small; only load font tooling when a receipt needs it.
+function receiptText(ops, extra, page, x, y, size, value, bold, gray, maxWidth) {
+  const text = String(value ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ');
+  if (/[^\x20-\x7e\xa0-\xff]/u.test(text)) {
+    extra.push({page, x, y, size, text, gray, maxWidth: maxWidth ?? 555 - x});
+  } else ops.push(textOp(x, y, size, maxWidth ? fit(text, maxWidth, size) : text, bold, gray));
+}
+async function finishReceipt(base, extra) {
+  if (!extra.length) return base;
+  const { addUnicodeText } = await import('./receipt-unicode.js');
+  return addUnicodeText(base, extra);
+}
+
 // ---------- one-page sale receipt ----------
 export function receiptPdf(d, photo = null) {
   const ops = [];
-  const T = (x, y, size, text, bold, gray) => ops.push(textOp(x, y, size, text, bold, gray));
+  const extra = [];
+  const T = (...args) => receiptText(ops, extra, 0, ...args);
   const hr = (y) => ops.push(`0.82 G 0.6 w 40 ${y} m 555 ${y} l S`);
   ops.push('0.788 0.145 0.196 rg 0 770 595 72 re f');
   T(40, 808, 22, 'One Piece TCG', true, 1); T(40, 788, 11, 'Sale receipt', false, 1);
@@ -115,7 +129,7 @@ export function receiptPdf(d, photo = null) {
   const itemX = photo ? 166 : 40;
   if (photo) ops.push(photoOp(photo, 1, 40, y - 114, 106, 128));
   T(itemX, y, 8.5, 'ITEM', false, 0.45);
-  T(itemX, y - 16, 13, fit(`${d.code}  ${d.name}`, 555 - itemX, 13), true, 0);
+  T(itemX, y - 16, 13, `${d.code}  ${d.name}`, true, 0, 555 - itemX);
   const cols = photo ? [166, 271, 375, 470] : [40, 200, 330, 450];
   ['RARITY', 'CONDITION', 'LANGUAGE', 'SOLD AS'].forEach((label, i) => T(cols[i], y - 38, 8.5, label, false, 0.45));
   [d.rarity, d.cond, d.lang, d.type === 'auction' ? 'Auction' : 'Buy now'].forEach((value, i) => T(cols[i], y - 54, 12, value, false, 0));
@@ -130,7 +144,7 @@ export function receiptPdf(d, photo = null) {
   ['This receipt was generated from the seller\'s confirmation on the One Piece TCG marketplace.',
     'The site does not take, hold or verify payments, so this receipt is a record of the sale as confirmed by the seller.',
     'Keep it with your own proof of payment. Times are shown in Brunei time (GMT+8).'].forEach((ln, i) => T(40, 70 - i * 12, 8, ln, false, 0.4));
-  return buildPdf([ops.join('\n')], photo ? [photo] : []);
+  return finishReceipt(buildPdf([ops.join('\n')], photo ? [photo] : []), extra);
 }
 
 // ---------- order-history report (completed orders only) ----------
@@ -228,7 +242,8 @@ export const msgInformBuyerMany = (g) => `Hi ${g.buyer}, thank you! Your purchas
 export function receiptPdfMany(g, photos = []) {
   const pages = [], images = [];
   let ops = [];
-  const T = (x, y, size, text, bold, gray) => ops.push(textOp(x, y, size, text, bold, gray));
+  const extra = [];
+  const T = (...args) => receiptText(ops, extra, pages.length, ...args);
   const hr = (y) => ops.push(`0.82 G 0.6 w 40 ${y} m 555 ${y} l S`);
   const right = (xr, y, size, text, bold, gray) => T(xr - tw(text, size), y, size, text, bold, gray);
   const band = (first) => {
@@ -257,7 +272,7 @@ export function receiptPdfMany(g, photos = []) {
       if (index === -1) index = images.push(photo) - 1;
       ops.push(photoOp(photo, index + 1, 60, y - 37, 33, 46));
     }
-    T(40, y, 10, `${i + 1}.`, false, 0.3); T(itemX, y, 10, fit(`${d.code}  ${d.name}`, 310 - itemX, 10), false, 0);
+    T(40, y, 10, `${i + 1}.`, false, 0.3); T(itemX, y, 10, `${d.code}  ${d.name}`, false, 0, 310 - itemX);
     T(320, y, 10, fit(d.cond || '', 60, 10), false, 0);
     right(470, y, 10, num2(d.listing), false, 0.3); right(555, y, 10, num2(d.price), true, 0);
     y -= photo ? 53 : 18;
@@ -273,7 +288,7 @@ export function receiptPdfMany(g, photos = []) {
   const foot = ['This receipt was generated from the seller\'s confirmation on the One Piece TCG marketplace.',
     'The site does not take, hold or verify payments, so this receipt is a record of the sales as confirmed by the seller.',
     'Keep it with your own proof of payment. Times are shown in Brunei time (GMT+8).'];
-  return buildPdf(pages.map((p, i) => p + '\n' + foot.map((ln, k) => textOp(40, 70 - k * 12, 8, ln, false, 0.4)).join('\n') + '\n' + textOp(500, 30, 8, `Page ${i + 1} of ${pages.length}`, false, 0.4)), images);
+  return finishReceipt(buildPdf(pages.map((p, i) => p + '\n' + foot.map((ln, k) => textOp(40, 70 - k * 12, 8, ln, false, 0.4)).join('\n') + '\n' + textOp(500, 30, 8, `Page ${i + 1} of ${pages.length}`, false, 0.4)), images), extra);
 }
 function imageToJpeg(url) {
   return new Promise((resolve) => {
@@ -320,13 +335,13 @@ export async function downloadReceiptMany(g) {
       return cache.get(key);
     })));
   }
-  downloadBlob(`Receipt-${g.no}.pdf`, receiptPdfMany(g, photos));
+  downloadBlob(`Receipt-${g.no}.pdf`, await receiptPdfMany(g, photos));
 }
-export async function downloadReceipt(d) { downloadBlob(`Receipt-${d.no}.pdf`, receiptPdf(d, await prepareReceiptPhoto(d))); }
+export async function downloadReceipt(d) { downloadBlob(`Receipt-${d.no}.pdf`, await receiptPdf(d, await prepareReceiptPhoto(d))); }
 export function canShareFiles() {
   try { return !!(navigator.canShare && navigator.canShare({ files: [new File([new Blob(['x'], { type: 'application/pdf' })], 'r.pdf', { type: 'application/pdf' })] })); } catch { return false; }
 }
 export async function prepareShareReceipt(d) {
-  const file = new File([receiptPdf(d, await prepareReceiptPhoto(d))], `Receipt-${d.no}.pdf`, { type: 'application/pdf' });
+  const file = new File([await receiptPdf(d, await prepareReceiptPhoto(d))], `Receipt-${d.no}.pdf`, { type: 'application/pdf' });
   return { files: [file], title: `Receipt ${d.no}`, text: `Receipt ${d.no}: ${d.code} ${d.name}, ${money(d.price)}` };
 }

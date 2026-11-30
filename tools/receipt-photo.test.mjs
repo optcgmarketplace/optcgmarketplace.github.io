@@ -5,7 +5,7 @@ import { receiptData, receiptDataMany, receiptPdf, receiptPdfMany } from '../src
 const row = (n) => ({ id: `${n}abcd`, type: 'buy_now', price: 12, card_code: 'OP18-001', card_name: 'Test Card', condition: 'NM', sold_at: '2026-11-29T13:50:00Z', photos: ['https://example.test/seller.jpg'], catalog_image: 'https://example.test/card.jpg' });
 // JPEG marker bytes are sufficient to test the binary PDF writer; a real JPEG is used in the visual smoke test.
 const photo = { width: 120, height: 168, jpeg: '\xff\xd8\x00\x80\xff\xd9' };
-const asLatin1 = async (blob) => Buffer.from(await blob.arrayBuffer()).toString('latin1');
+const asLatin1 = async (blob) => Buffer.from(await (await blob).arrayBuffer()).toString('latin1');
 
 function verifyXref(pdf) {
   const offset = Number(pdf.match(/startxref\n(\d+)/)[1]);

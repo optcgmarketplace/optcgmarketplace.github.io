@@ -3,7 +3,18 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "scripts": { "dev": "vite", "build": "vite build", "preview": "vite preview" },
-  "dependencies": { "@supabase/supabase-js": "^2" },
-  "devDependencies": { "vite": "^7" }
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@expo-google-fonts/noto-sans-jp": "0.4.4",
+    "@pdf-lib/fontkit": "1.1.1",
+    "@supabase/supabase-js": "^2",
+    "pdf-lib": "1.17.1"
+  },
+  "devDependencies": {
+    "vite": "^7"
+  }
 }
