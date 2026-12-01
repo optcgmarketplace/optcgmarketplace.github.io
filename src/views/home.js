@@ -19,13 +19,13 @@ export async function viewHome($app) {
     } catch { /* Keep last-successful data and original source timestamps. */ }
     return feed;
   }
-  const row = (title, result, href, empty) => `<section class="home-live"><div class="sec-h"><h2>${title}</h2><a href="${href}">See all</a></div>${result.error ? '<div class="panel muted">Listings are temporarily unavailable. Please try again shortly.</div>' : result.data?.length ? `<div class="hscroll">${groupBuyNow(result.data).slice(0,20).map(tile).join('')}</div>` : `<div class="panel muted">${empty}</div>`}</section>`;
+  const row = (title, result, href, empty, recent = false) => `<section class="home-live"><div class="sec-h"><h2>${title}</h2><a href="${href}">See all</a></div>${recent ? '<p class="feed-meta">Recently added · newest first</p>' : ''}${result.error ? '<div class="panel muted">Listings are temporarily unavailable. Please try again shortly.</div>' : result.data?.length ? `<div class="hscroll">${groupBuyNow(result.data).slice(0,20).map((l) => tile(l, { showAdded: recent })).join('')}</div>` : `<div class="panel muted">${empty}</div>`}</section>`;
   async function refresh() {
     try {
       const now = new Date().toISOString();
       const [inv, listings, auctions, listingCount, auctionCount, soldSum] = await Promise.all([
         signed ? loadInv(true).catch(() => null) : null,
-        sb.from('listings').select('*').eq('status','active').eq('type','buy_now').order('price',{ascending:false}).order('created_at',{ascending:false}).limit(1000),
+        sb.from('listings').select('*, seller:profiles!listings_seller_id_fkey(display_name)').eq('status','active').eq('type','buy_now').order('created_at',{ascending:false}).order('id',{ascending:true}).limit(1000),
         sb.from('listings').select('*').eq('status','active').eq('type','auction').gt('ends_at',now).order('ends_at').limit(100),
         sb.from('listings').select('id',{count:'exact',head:true}).eq('status','active').eq('type','buy_now'),
         sb.from('listings').select('id',{count:'exact',head:true}).eq('status','active').eq('type','auction').gt('ends_at',now),
@@ -33,17 +33,17 @@ export async function viewHome($app) {
         getFeed(),
       ]);
       if (!$app.isConnected) return;
-      // most expensive first, whenever it was added (auctions: current bid, or starting bid when nobody has bid)
+      // Listings retain newest-first query order; auctions keep highest current/starting bid first.
       const worth = (l) => Number(l.type === 'auction' ? (l.current_bid ?? l.start_price) : l.price) || 0;
       const byWorth = (rows) => { const idx = new Map(rows.map((l, i) => [l.id, i])); return [...rows].sort((a, b) => worth(b) - worth(a) || idx.get(a.id) - idx.get(b.id)); };
-      if (listings.data) { listings.data = byWorth(listings.data); await primeMeta(listings.data); }
+      if (listings.data) await primeMeta(listings.data);
       if (auctions.data) auctions.data = byWorth(auctions.data);
       const totalCards = inv ? [...inv.values()].reduce((sum,q) => sum + (Number.isSafeInteger(q) && q > 0 ? q : 0),0) : null;
       const hero = signed ? `<div class="hero"><div class="muted">Brunei One Piece TCG</div><h1>Your One Piece hub</h1><p class="muted">Manage your cards, discover listings and follow the latest updates.</p><div class="row tight"><a class="btn" href="#/inventory">Open inventory</a><a class="btn sec" href="#/scan">Scan cards</a></div></div>` : `<div class="hero"><div class="muted">Welcome</div><h1>Buy, sell and auction One Piece cards in Brunei</h1><p class="muted">Free to buy, sell and bid. List cards with Buy now or run an auction.</p><button class="btn" id="login-btn">Sign in with Google</button></div>`;
       const soldN = soldSum && Number.isFinite(soldSum.n) ? soldSum : null;
       const html = `${hero}${renderHomeStats({signed,totalCards,listingCount:listingCount.error ? null : listingCount.count,auctionCount:auctionCount.error ? null : auctionCount.count,soldCount:soldN ? soldN.n : null,soldWeek:soldN ? Number(soldN.n7 || 0) : null})}
         <p class="feed-meta price-stamp">Card prices last refreshed: <b>${esc(fmtBrunei(state.cat?.updated))}</b> (Brunei time). Prices refresh every 3 hours.</p>
-        ${row('Live listing',listings,'#/market?type=buy_now','No buy-now listings yet. Sell a card to get started.')}
+        ${row('Live listing',listings,'#/market?type=buy_now','No buy-now listings yet. Sell a card to get started.',true)}
         ${row('Live auction',auctions,'#/market?type=auction','No live auctions right now. Check back soon.')}
         ${renderHomeFeeds(feed)}
         <p class="feed-meta home-refresh-note">Live counts refresh every minute. News, releases and Yuyutei sources refresh automatically every three hours. Reference prices are Japanese shop prices, not guaranteed local values.</p>`;

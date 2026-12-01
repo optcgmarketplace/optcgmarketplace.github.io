@@ -160,13 +160,42 @@ export async function snapshotImage(title, sub, pics, link = '') {
   g.fillStyle = RED; g.fillRect(x0, top, tw, blk);
   g.textBaseline = 'alphabetic'; g.lineJoin = 'round';
   const bold = (txt, x, y, w, ink, lw) => { g.fillStyle = ink; g.strokeStyle = ink; g.lineWidth = lw; g.strokeText(txt, x, y, w); g.fillText(txt, x, y, w); };
-  g.font = `400 ${Math.round(70 * hu)}px ${FONT}`; bold(title.toUpperCase(), tx, top + Math.round(blk * 0.60), mw, NAVY, Math.max(1, Math.round(1.6 * hu)));
+  const heading = title.toUpperCase(), titleSize = Math.round(70 * hu);
+  g.font = `400 ${titleSize}px ${FONT}`;
+  const titleWidth = g.measureText(heading).width;
+  if (titleWidth > mw) g.font = `400 ${Math.max(1, Math.floor(titleSize * mw / titleWidth))}px ${FONT}`;
+  bold(heading, tx, top + Math.round(blk * 0.60), mw, NAVY, Math.max(1, Math.round(1.6 * hu)));
   g.font = `800 ${Math.round(26 * hu)}px ${BODY}`; g.fillStyle = '#6b7280'; g.fillText(sub.toUpperCase(), tx, top + blk, mw);
   g.textAlign = 'right';
   g.font = `400 ${Math.round(76 * hu)}px ${FONT}`; bold(String(n), W - x0, top + Math.round(blk * 0.60), Math.round(280 * hu), RED, Math.max(1, Math.round(1.2 * hu)));
   g.font = `800 ${Math.round(24 * hu)}px ${BODY}`; g.fillStyle = '#6b7280'; g.fillText(n === 1 ? 'CARD' : 'CARDS', W - x0, top + blk);
   g.textAlign = 'left';
   g.fillStyle = NAVY; g.fillRect(x0, Math.round(head * 0.90), W - 2 * x0, Math.max(3, Math.round(4 * hu)));
+  // Original manga texture: fixed work regardless of sheet height; clear header/footer.
+  g.save();
+  try {
+    g.beginPath(); g.rect(0, head, W, H - head - foot); g.clip();
+    g.globalAlpha = 0.062; g.strokeStyle = NAVY; g.fillStyle = NAVY;
+    g.lineWidth = Math.max(2, 3 * u); g.lineJoin = 'miter';
+    const bodyH = H - head - foot;
+    // Nine irregular comic panels, with white gutters between them.
+    for (let row = 0; row < 3; row++) for (let col = 0; col < 3; col++) {
+      const x = W * (col / 3 + 0.012), y = head + bodyH * (row / 3 + 0.012);
+      const w = W * 0.305, h = bodyH * 0.305, skew = W * (row % 2 ? -0.012 : 0.012);
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + w, y + h * 0.025);
+      g.lineTo(x + w + skew, y + h); g.lineTo(x + skew, y + h * 0.975); g.closePath(); g.stroke();
+    }
+    // Short speed lines toward an off-centre vanishing point.
+    for (let i = 0; i < 32; i++) {
+      const a = i * Math.PI * 2 / 32, dx = Math.cos(a), dy = Math.sin(a);
+      g.beginPath(); g.moveTo(W * (0.72 + dx * 0.24), head + bodyH * (0.38 + dy * 0.24));
+      g.lineTo(W * (0.72 + dx * 0.55), head + bodyH * (0.38 + dy * 0.55)); g.stroke();
+    }
+    // Sparse halftone patch, not per-pixel noise or a new image asset.
+    for (let row = 0; row < 12; row++) for (let col = 0; col < 16; col++) {
+      g.beginPath(); g.arc(W * (0.025 + col * 0.016 + (row % 2) * 0.008), head + bodyH * (0.56 + row * 0.031), Math.max(1, 1.8 * u), 0, Math.PI * 2); g.fill();
+    }
+  } finally { g.restore(); }
   // cards
   const load = (url) => new Promise((res) => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => res(im); im.onerror = () => res(null); im.src = url; });
   const drawTag = (txt, x, y, fs, fill, ink, align) => {

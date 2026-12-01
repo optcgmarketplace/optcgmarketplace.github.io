@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { fmtBrunei } from './home-content.js';
 
 export const URL_ = import.meta.env.VITE_SUPABASE_URL;
 const KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
@@ -217,9 +218,10 @@ export const listingImg = (l) => l.photos?.[0] || upImg(l.catalog_image, '250_35
 // seller name, tag icons and star rating under a listing tile (needs primeMeta() to have run for these sellers)
 const TAG_ICON = { verified: '✔', moderator: '🛡', trusted: '🏅', vip: '💎' };
 function sellerLine(l) {
-  const m = state.umeta.get(l.seller_id); if (!m) return '';
-  const icons = Object.keys(TAG_ICON).filter((k) => m.tags.includes(k)).map((k) => `<span title="${esc(TAGS[k])}">${TAG_ICON[k]}</span>`).join('');
-  return `<div class="sline"><span class="sn">${esc(l.seller?.display_name || 'Seller')}</span>${icons ? ` <span class="si">${icons}</span>` : ''} ${m.n ? `<span class="stars">★ ${m.avg.toFixed(1)}</span><span class="muted">(${m.n})</span>` : '<span class="muted">New</span>'}</div>`;
+  const m = state.umeta.get(l.seller_id);
+  const icons = Object.keys(TAG_ICON).filter((k) => (m?.tags || []).includes(k)).map((k) => `<span title="${esc(TAGS[k])}">${TAG_ICON[k]}</span>`).join('');
+  const rating = !m ? '' : m.n ? `<span class="stars">★ ${m.avg.toFixed(1)}</span><span class="muted">(${m.n})</span>` : '<span class="muted">New</span>';
+  return `<div class="sline"><strong class="sn">${esc(l.seller?.display_name || 'Seller')}</strong>${icons ? ` <span class="si">${icons}</span>` : ''} ${rating}</div>`;
 }
 export async function primeMeta(rows) {
   const ids = [...new Set((rows || []).map((l) => l.seller_id).filter((i) => i && !state.umeta.has(i)))];
@@ -255,11 +257,12 @@ export function listRow(l) {
       <div class="lm">${esc(l.seller?.display_name || '')}${m && m.n ? ` · <span class="stars">★ ${m.avg.toFixed(1)}</span>` : ''}${l.type === 'auction' ? ` · ${l.bid_count} bids · ${timerHtml(l.ends_at)}` : l._n > 1 ? ` · <span class="avail">${l._n} available</span>` : ''}</div></div>
     <div class="lp"><span class="price">${bnd(p)}</span><span class="badge ${l.type === 'auction' ? 'auc' : 'bn'}">${l.type === 'auction' ? 'Auction' : 'Buy now'}</span></div></a>`;
 }
-export function tile(l) {
+export function tile(l, opts = {}) {
   const ref = state.cat?.byRef.get(l.card_ref);
   const r = ref ? refBnd(ref) : 0, p = listingPrice(l);
   const deal = l.type === 'buy_now' && r > 0 && p <= r * 0.9 ? `<span class="badge warn">Below market</span>` : '';
   const held = l.type === 'buy_now' && l.status === 'reserved';
+  const added = opts?.showAdded === true && l.created_at && Number.isFinite(Date.parse(l.created_at)) ? `<time class="listing-added" datetime="${esc(l.created_at)}">Added ${esc(fmtBrunei(l.created_at))}</time>` : '';
   return `<a class="tile${held ? ' held' : ''}" href="#/listing/${l.id}">
     <img loading="lazy" decoding="async" src="${esc(listingImg(l))}" ${!l.photos?.length ? `data-hd="${esc(upImg(l.catalog_image, 'front'))}"` : ''} alt="${esc(l.card_code)}" onerror="this.style.visibility='hidden'">
     ${held ? '<span class="holdtag">On hold</span>' : ''}${l._n > 1 ? `<span class="qtag">×${l._n}</span>` : ''}
@@ -268,6 +271,7 @@ export function tile(l) {
     <div class="row tight between"><span class="price">${bnd(p)}</span><span class="badge ${l.type === 'auction' ? 'auc' : 'bn'}">${l.type === 'auction' ? 'Auction' : 'Buy now'}</span></div>
     ${l._n > 1 ? `<div class="avail">${l._n} available</div>` : ''}
     ${sellerLine(l)}
+    ${added}
     ${l.type === 'auction' ? `<div class="muted">${l.bid_count} bids · ${timerHtml(l.ends_at)}</div>` : held ? `<div class="holdnote"><b>On hold.</b> Another buyer is completing this purchase.</div>` : deal}</div></a>`;
 }
 
