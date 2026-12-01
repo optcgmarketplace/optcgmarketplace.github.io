@@ -143,4 +143,4 @@ img.held-img { filter:grayscale(1); opacity:.55; }
 #body .held-name{overflow-wrap:anywhere;color:var(--muted);margin:.12rem 0}
 #body .held-price{font-weight:700;color:var(--nami)}
 #body .held-price span{font-weight:500;font-size:.7rem;color:var(--muted);margin-left:.3rem}
-#body [data-gb].fhide,#body [data-bk].fhide{display:none!important}
+#body [data-gb].fhide,#body [data-bk].fhide,#body .ogrp.fhide{display:none!important}
