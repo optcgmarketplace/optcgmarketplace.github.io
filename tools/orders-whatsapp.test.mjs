@@ -106,6 +106,27 @@ test('search does not restore sold groups excluded by card filters',async()=>{
   search.oninput({target:{value:''}});assert.equal(soldNodes.filter(g=>!g.classList.contains('fhide')).length,1);
   assert.ok(orderNodes.find(o=>o.dataset.id==='a1').classList.contains('fhide'));
 });
+test('seller sees each authorised buyer number in My listings and Sold history',async()=>{
+  for(const completed of [false,true]){
+    const rows=[make('a1',buyerA,'OP01-001',2),make('b1',buyerB,'OP02-001',3)].map(l=>completed?{...l,status:'sold',sold_at:'2026-12-01T08:00:00Z'}:l);
+    const {html}=await render(rows,{[buyerA]:{display_name:'Buyer A',whatsapp:'6730000001'},[buyerB]:{display_name:'Buyer B',whatsapp:'+6730000002'}},completed?{}:{only:'selling'},seller,completed?'sold':null);
+    for(const [id,number]of [[buyerA,'6730000001'],[buyerB,'6730000002']]){
+      const group=groupHtml(html,completed?'data-sg':'data-gb',id+(completed?'|2026-12-01':''));
+      const phone=/<a class="buyer-phone"[^>]*href="([^"]+)"[^>]*>([^<]+)<\/a>/.exec(group);
+      assert.ok(phone,'authorised buyer number must be visible as a direct link');
+      assert.equal(phone[2],'+'+number);const u=new URL(phone[1].replaceAll('&amp;','&'));assert.equal(u.pathname,'/'+number);assert.ok(u.searchParams.get('text').includes(id===buyerA?'OP01-001':'OP02-001'));
+      assert.ok(!group.includes(id===buyerA?'6730000002':'6730000001'),'never show another buyer number in this panel');
+    }
+  }
+});
+test('missing or blank authorised phone numbers do not create empty contact labels',async()=>{
+  for(const completed of [false,true])for(const contact of [null,{display_name:'Buyer',whatsapp:'   '}]){
+    const rows=[completed?sold('a1',buyerA,'OP01-001',2):make('a1',buyerA,'OP01-001',2)];
+    const {html}=await render(rows,contact?{[buyerA]:contact}:{},completed?{}:{only:'selling'},seller,completed?'sold':null);
+    assert.ok(!html.includes('class="buyer-phone"'));
+  }
+});
+
 
 
 

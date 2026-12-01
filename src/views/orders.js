@@ -52,6 +52,14 @@ async function contactOf(l) {
   try { return (await rpc('get_contact', { p_listing: l.id }))?.[0] || null; } catch { return null; }
 }
 
+// Only display the buyer contact already authorised for this seller's deal.
+function buyerContactLine(ct, message) {
+  const number = String(ct?.whatsapp || '').trim();
+  if (!number) return '';
+  const label = number.startsWith('+') ? number : '+' + number;
+  return `<div class="muted" style="margin:.3rem 0">WhatsApp: <a class="buyer-phone" target="_blank" rel="noopener" href="${esc(waUrl(number, message))}">${esc(label)}</a></div>`;
+}
+
 export async function viewOrders($app, opts = {}) {
   if (!state.user) { $app.innerHTML = `<h1>Orders</h1>${needLogin('see your orders')}`; return bindLogin($app); }
   await loadCatalog();
@@ -111,7 +119,7 @@ export async function viewOrders($app, opts = {}) {
         const other = role === 'sell' ? 'buyer' : 'seller';
         const nm = esc(role === 'sell' ? (arr[0].buyer?.display_name || '') : (arr[0].seller?.display_name || ''));
         const cards = heldRows(arr, true);
-        return `<div class="ogrp"><div class="notice" data-sg="${esc(k)}"><b>${role === 'sell' ? 'Sold to' : 'Bought from'} ${nm}</b> · ${esc(new Date(arr[0].sold_at || arr[0].created_at).toLocaleDateString())} · ${arr.length} card${arr.length === 1 ? '' : 's'} · ${bnd(g.total)}
+        return `<div class="ogrp"><div class="notice" data-sg="${esc(k)}"><b>${role === 'sell' ? 'Sold to' : 'Bought from'} ${nm}</b> · ${esc(new Date(arr[0].sold_at || arr[0].created_at).toLocaleDateString())} · ${arr.length} card${arr.length === 1 ? '' : 's'} · ${bnd(g.total)}${buyerContactLine(ct, msgInformBuyerMany(g))}
           <div class="row tight" style="margin-top:.5rem">${ct ? `<a class="btn sm-btn" target="_blank" rel="noopener" href="${waUrl(ct.whatsapp, msgInformBuyerMany(g))}">💬 Inform buyer on WhatsApp</a>` : ''}<button class="btn sm-btn sec" data-sgact="receipt">📄 Receipt (PDF)</button>${todo.length ? `<button class="btn sm-btn" data-sgact="rate">⭐ Rate ${other}${todo.length < arr.length ? ` (${todo.length})` : ''}</button>` : '<button class="btn sm-btn sec" disabled>✔ Rated</button>'}</div>${cards}</div></div>`;
       })());
     }
@@ -203,7 +211,7 @@ export async function viewOrders($app, opts = {}) {
       const ct = await contactOf(arr[0]);
       const items = arr.map((l) => receiptData(l, state.cat.byRef.get(l.card_ref)?.name || l.card_name));
       const total = items.reduce((a, d) => a + Number(d.price || 0), 0);
-      return `<div class="notice" data-gb="${esc(String(bk))}"><b>On hold: Buyer ${esc(arr[0].buyer?.display_name || '')}</b> · ${arr.length} card${arr.length > 1 ? 's' : ''} · ${bnd(total)}<br>Contact the buyer on WhatsApp. After the meet-up and payment, tap Sold.
+      return `<div class="notice" data-gb="${esc(String(bk))}"><b>On hold: Buyer ${esc(arr[0].buyer?.display_name || '')}</b> · ${arr.length} card${arr.length > 1 ? 's' : ''} · ${bnd(total)}${buyerContactLine(ct, msgMeetBuyerMany(items, ct?.display_name))}<div>Contact the buyer on WhatsApp. After the meet-up and payment, tap Sold.</div>
         ${ct ? `<br><a class="btn sm-btn" data-wab="1" target="_blank" rel="noopener" href="${esc(waUrl(ct.whatsapp, msgMeetBuyerMany(items, ct.display_name)))}">💬 WhatsApp buyer</a>` : ''}<div class="row tight" style="margin-top:.5rem"><button class="btn ok" data-gact="sold">Sold</button><button class="btn sec" data-gact="release">Release</button><button class="btn bad" data-gact="noshow">Release + strike buyer</button></div>${heldRows(arr)}</div>`;
     }))).join('');
     const sect = async (t, arr, empty) => `<h2>${t}</h2>${arr.length ? (await Promise.all(combine(arr).map((l) => card(l, 'sell')))).join('') : `<p class="muted">${empty}</p>`}`;
