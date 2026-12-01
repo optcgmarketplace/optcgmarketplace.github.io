@@ -131,3 +131,16 @@ img.held-img { filter:grayscale(1); opacity:.55; }
 .nitem .muted{font-size:.8rem;white-space:nowrap}
 
 .shbar{display:grid;grid-template-columns:1fr 1fr;gap:.4rem;background:#fff;border:1px solid var(--line);border-radius:14px;padding:.5rem;box-shadow:0 6px 24px #0000002e}.shbar #pk-all{grid-column:1/-1}.shbar small{grid-column:1/-1;text-align:center;font-size:.72rem;line-height:1.25}.shbar .btn{padding:.55rem .4rem;font-size:.85rem}
+
+/* Reserved orders: summary, shared actions and compact cards in one panel. */
+#body .held-items{margin-top:.65rem;border-top:1px solid #decfa6}
+#body .held-items .held-row{display:grid;grid-template-columns:44px minmax(0,1fr);gap:.65rem;align-items:center;padding:.5rem 0;margin:0;border:0;border-bottom:1px solid #e9dfc4;border-radius:0;background:transparent;box-shadow:none}
+#body .held-items .held-row:last-child{border-bottom:0}
+#body .held-thumb{display:block;width:44px;min-width:44px}
+#body .held-thumb img{display:block;width:44px;height:62px;object-fit:contain;border-radius:4px;background:#fff}
+#body .held-copy{min-width:0;font-size:.84rem;line-height:1.3}
+#body .held-title{color:var(--fg);text-decoration:none}
+#body .held-name{overflow-wrap:anywhere;color:var(--muted);margin:.12rem 0}
+#body .held-price{font-weight:700;color:var(--nami)}
+#body .held-price span{font-weight:500;font-size:.7rem;color:var(--muted);margin-left:.3rem}
+#body [data-gb].fhide,#body [data-bk].fhide{display:none!important}

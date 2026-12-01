@@ -140,6 +140,12 @@ export async function viewOrders($app, opts = {}) {
         <div class="muted">${role === 'sell' ? (l.buyer ? 'Buyer: ' + esc(l.buyer.display_name) : '') : 'Seller: ' + esc(l.seller?.display_name)} · ${l.status === 'sold' && l.sold_at ? 'Sold ' : ''}${new Date((l.status === 'sold' && l.sold_at) || l.created_at).toLocaleDateString()}</div>
         ${extra}<div class="ubar">${role === 'sell' && l.status === 'active' && l.type === 'buy_now' ? `<label class="usel"><input type="checkbox" data-sel="${(l._ids || [l.id]).join(',')}"> Select</label>` : ''}${l._ids?.length > 1 && l.status === 'active' ? `<input class="uqty" type="number" inputmode="numeric" min="1" max="${l._ids.length}" placeholder="Qty" title="Quantity to unlist (max ${l._ids.length}). Leave empty to unlist all ${l._ids.length}." aria-label="Quantity to unlist, max ${l._ids.length}" data-uq="${l.id}">` : ''}${acts.map(([k, t, cls]) => `<button class="btn sm-btn ${cls}" data-act="${k}">${t}</button>`).join('')}</div></div></div>`;
   };
+  // Held cards stay inside their counterparty panel, always as compact list rows.
+  const heldRows = (arr) => `<div class="held-items">${arr.map((l) => {
+    LST.set(l.id, l);
+    const c = state.cat.byRef.get(l.card_ref), href = '#/listing/' + esc(l.id);
+    return `<div class="order held-row" data-id="${esc(l.id)}"><a class="held-thumb" href="${href}"><img src="${esc(listingImg(l))}" alt="${esc(l.card_code || l.card_name || 'Card')}" loading="lazy" onerror="this.style.visibility='hidden'"></a><div class="held-copy"><a class="held-title" href="${href}"><b>${esc(l.card_code)}</b> ${esc(l.rarity || '')}</a><div class="held-name">${esc(cleanName(c?.name || l.card_name, l.card_code))}${esc(condSfx(l))}${l.language ? ' · ' + esc(l.language) : ''}</div><div class="held-price">${bnd(listingPrice(l))} <span>${l.type === 'auction' ? 'Auction' : 'Buy now'}</span></div></div></div>`;
+  }).join('')}</div>`;
   const wire = (reload) => body.querySelectorAll('.order').forEach((el) => {
     const id = el.dataset.id;
     el.querySelectorAll('[data-act]').forEach((b) => (b.onclick = guard(async () => {
@@ -175,10 +181,10 @@ export async function viewOrders($app, opts = {}) {
       const total = items.reduce((a, d) => a + Number(d.price || 0), 0);
       const sname = esc(arr[0].seller?.display_name || 'Seller');
       return `<div class="notice" data-bk="${esc(String(sk))}"><b>On hold for you · Seller: ${sname}</b> · ${arr.length} card${arr.length > 1 ? 's' : ''} · ${bnd(total)}<br>Tell the seller you want to buy ${arr.length > 1 ? 'them' : 'it'}.
-        ${ct ? `<br><a class=\"btn sm-btn\" target=\"_blank\" rel=\"noopener\" href=\"${waUrl(ct.whatsapp, msgInformSellerMany(items))}\">💬 Inform seller on WhatsApp</a>` : ''}${arr.some((x) => x.type === 'buy_now') ? '<div class="row tight" style="margin-top:.5rem"><button class="btn sm-btn sec" data-bgact="cancelres">Cancel reservation</button></div>' : ''}</div>`;
+        ${ct ? `<br><a class=\"btn sm-btn\" target=\"_blank\" rel=\"noopener\" href=\"${waUrl(ct.whatsapp, msgInformSellerMany(items))}\">💬 Inform seller on WhatsApp</a>` : ''}${arr.some((x) => x.type === 'buy_now') ? '<div class="row tight" style="margin-top:.5rem"><button class="btn sm-btn sec" data-bgact="cancelres">Cancel reservation</button></div>' : ''}${heldRows(arr)}</div>`;
     }))).join('');
     body.innerHTML = `<h2>Active bids</h2>${bidding.length ? (await Promise.all(bidding.map((l) => card(l, 'buy')))).join('') : '<p class="muted">No active bids. <a href="#/market?type=auction">Browse auctions</a></p>'}
-      <h2 style="margin-top:1.2rem">Purchases and won auctions</h2>${heldHtml}${reportPanel('buy')}${wonRows.length ? await soldList(wonRows, 'buy') : '<p class="muted">Nothing yet. <a href="#/market">Browse listings</a></p>'}`;
+      <h2 style="margin-top:1.2rem">Purchases and won auctions</h2>${heldHtml}${reportPanel('buy')}${wonRows.length ? await soldList(wonRows.filter((l) => l.status !== 'reserved'), 'buy') : '<p class="muted">Nothing yet. <a href="#/market">Browse listings</a></p>'}`;
   } else if (tab === 'selling') {
     const [live, past] = await Promise.all([
       fetchAll(() => sb.from('listings').select(sel).eq('seller_id', uid).in('status', ['active', 'reserved']).order('created_at', { ascending: false }).order('id')),
@@ -197,10 +203,10 @@ export async function viewOrders($app, opts = {}) {
       const items = arr.map((l) => receiptData(l, state.cat.byRef.get(l.card_ref)?.name || l.card_name));
       const total = items.reduce((a, d) => a + Number(d.price || 0), 0);
       return `<div class="notice" data-gb="${esc(String(bk))}"><b>On hold: Buyer ${esc(arr[0].buyer?.display_name || '')}</b> · ${arr.length} card${arr.length > 1 ? 's' : ''} · ${bnd(total)}<br>Contact the buyer on WhatsApp. After the meet-up and payment, tap Sold.
-        ${ct ? `<br><a class="btn sm-btn" data-wab="1" target="_blank" rel="noopener" href="${esc(waUrl(ct.whatsapp, msgMeetBuyerMany(items, ct.display_name)))}">💬 WhatsApp buyer</a>` : ''}<div class="row tight" style="margin-top:.5rem"><button class="btn ok" data-gact="sold">Sold</button><button class="btn sec" data-gact="release">Release</button><button class="btn bad" data-gact="noshow">Release + strike buyer</button></div></div>`;
+        ${ct ? `<br><a class="btn sm-btn" data-wab="1" target="_blank" rel="noopener" href="${esc(waUrl(ct.whatsapp, msgMeetBuyerMany(items, ct.display_name)))}">💬 WhatsApp buyer</a>` : ''}<div class="row tight" style="margin-top:.5rem"><button class="btn ok" data-gact="sold">Sold</button><button class="btn sec" data-gact="release">Release</button><button class="btn bad" data-gact="noshow">Release + strike buyer</button></div>${heldRows(arr)}</div>`;
     }))).join('');
     const sect = async (t, arr, empty) => `<h2>${t}</h2>${arr.length ? (await Promise.all(combine(arr).map((l) => card(l, 'sell')))).join('') : `<p class="muted">${empty}</p>`}`;
-    body.innerHTML = `${only ? '' : '<p><a class="btn" href="#/sell">+ New listing</a></p>'}${(await sect('Needs settlement', g(['reserved']), 'None.')).replace('</h2>', '</h2>' + heldPanels)}<div style="height:.8rem"></div>${g(['active']).some((l) => l.type === 'buy_now') ? '<div class="unl" id="unl"><button class="btn sec sm-btn" id="unsel" disabled>Unlist selected (0)</button><button class="btn sec sm-btn" id="unpick">Select all</button><button class="btn bad sm-btn" id="unall">Unlist all</button><button class="btn sm-btn" id="unshare">Share</button></div>' : ''}${await sect('Active listings', g(['active']), 'No active listings.')}<div style="height:.8rem"></div>${await sect('Ended and cancelled', g(['ended', 'cancelled']).slice(0, 15), 'None.')}`;
+    body.innerHTML = `${only ? '' : '<p><a class="btn" href="#/sell">+ New listing</a></p>'}<h2>Needs settlement</h2>${heldPanels || '<p class="muted">None.</p>'}<div style="height:.8rem"></div>${g(['active']).some((l) => l.type === 'buy_now') ? '<div class="unl" id="unl"><button class="btn sec sm-btn" id="unsel" disabled>Unlist selected (0)</button><button class="btn sec sm-btn" id="unpick">Select all</button><button class="btn bad sm-btn" id="unall">Unlist all</button><button class="btn sm-btn" id="unshare">Share</button></div>' : ''}${await sect('Active listings', g(['active']), 'No active listings.')}<div style="height:.8rem"></div>${await sect('Ended and cancelled', g(['ended', 'cancelled']).slice(0, 15), 'None.')}`;
   } else {
     const { data } = await sb.from('listings').select(sel).eq('seller_id', uid).eq('status', 'sold')
       .order('sold_at', { ascending: false, nullsFirst: false }).order('created_at', { ascending: false }).order('id').limit(200);
@@ -277,6 +283,7 @@ export async function viewOrders($app, opts = {}) {
   const applyF = () => {
     const ok = cf.on() ? cf.pass(refsOnPage()) : null;
     body.querySelectorAll('.order').forEach((o) => o.classList.toggle('fhide', !!ok && !ok.has(LST.get(o.dataset.id)?.card_ref)));
+    body.querySelectorAll('[data-gb], [data-bk]').forEach((g) => g.classList.toggle('fhide', !!ok && !g.querySelector('.order:not(.fhide)')));
     const b = $app.querySelector('#ofb'); b.textContent = cf.label(); b.className = 'btn ' + (cf.on() ? '' : 'sec');
     let n = body.querySelector('.fnone'); const shown = body.querySelectorAll('.order:not(.fhide)').length;
     if (ok && !shown) { if (!n) { n = document.createElement('p'); n.className = 'muted fnone'; n.textContent = 'Nothing matches these filters.'; body.prepend(n); } } else n?.remove();
